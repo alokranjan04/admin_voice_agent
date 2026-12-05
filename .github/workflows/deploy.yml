@@ -6,7 +6,7 @@ on:
       - main
 
 env:
-  PROJECT_ID: ai-voice-agent-c2a2b
+  PROJECT_ID: incident-to-fix
   REGION: us-central1
   SERVICE_NAME: voice-ai-admin
   ARTIFACT_REPOSITORY: voice-ai-repo
@@ -15,6 +15,9 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: NEXT_PUBLIC_GEMINI_API_KEY
     steps:
       - name: Checkout code
@@ -23,7 +26,8 @@ jobs:
       - name: Google Auth
         uses: 'google-github-actions/auth@v3'
         with:
-          credentials_json: '${{ secrets.GCP_SA_KEY }}'
+          workload_identity_provider: 'projects/376408342239/locations/global/workloadIdentityPools/github-pool/providers/github-provider'
+          service_account: 'github-deployer@incident-to-fix.iam.gserviceaccount.com'
 
       - name: Set up Cloud SDK
         uses: 'google-github-actions/setup-gcloud@v3'
@@ -72,6 +76,7 @@ jobs:
           service: voice-ai-admin
           region: us-central1
           image: us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/voice-ai-repo/voice-ai-admin:${{ github.sha }}
+          flags: '--allow-unauthenticated'
           env_vars: |-
             NODE_ENV=production
             GMAIL_USER=${{ secrets.GMAIL_USER }}

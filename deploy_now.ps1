@@ -12,7 +12,7 @@ foreach ($line in $envFile) {
     }
 }
 
-$projId = "ai-voice-agent-c2a2b"
+$projId = "incident-to-fix"
 
 Write-Host "--- 1. BUILDING CONTAINER ---"
 gcloud builds submit --project $projId --config cloudbuild.yaml `
