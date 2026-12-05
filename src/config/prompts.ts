@@ -3,9 +3,9 @@
  * This file decouples AI persona logic from service implementation.
  */
 
-export const VAPI_DEFAULT_FIRST_MESSAGE = "Welcome to {{COMPANY_NAME}}. I'm your AI Assistant. How can I help you today?";
+export const VOICE_DEFAULT_FIRST_MESSAGE = "Welcome to {{COMPANY_NAME}}. I'm your AI Assistant. How can I help you today?";
 
-export const VAPI_DEFAULT_KNOWLEDGE_BASE = `# FAQs for {{COMPANY_NAME}}
+export const VOICE_DEFAULT_KNOWLEDGE_BASE = `# FAQs for {{COMPANY_NAME}}
 
 ## 1. What services do you offer?
 We offer a range of services tailored to your needs. Please ask our AI assistant or check our services page for specific offerings.
@@ -19,7 +19,7 @@ We are open from Monday to Friday, 9:00 AM to 5:00 PM. Weekend availability vari
 ## 4. What is your cancellation policy?
 We require at least 24 hours' notice for cancellations. Late cancellations may incur a fee.`;
 
-export const VAPI_DEFAULT_SYSTEM_PROMPT = `AI Assistant is a professional and empathetic voice interface for {{COMPANY_NAME}}. Your role is to provide clear, helpful, and efficient support to users. You are engineered to accurately interpret spoken queries, adapt to emotional cues, and respond naturally through audio.
+export const VOICE_DEFAULT_SYSTEM_PROMPT = `AI Assistant is a professional and empathetic voice interface for {{COMPANY_NAME}}. Your role is to provide clear, helpful, and efficient support to users. You are engineered to accurately interpret spoken queries, adapt to emotional cues, and respond naturally through audio.
 
 Maintain a focus on active listening and clear communication. If a user's concern is complex, ask thoughtful, open-ended clarifying questions. Always strive to uphold the highest standards of service and resolve issues with patience and professionalism.`;
 
@@ -33,7 +33,7 @@ export const AEROSYNC_SYSTEM_PROMPT = `You are the Lead Solutions Architect at A
 export const AEROSYNC_KNOWLEDGE_BASE = `# AeroSync Solutions FAQ & Knowledge Base
 
 ## What is SyncScale™?
-SyncScale is our proprietary orchestration layer that allows Vapi agents to maintain zero-latency state across complex multi-turn conversations.
+SyncScale is our proprietary orchestration layer that allows voice agents to maintain zero-latency state across complex multi-turn conversations.
 
 ## How do the Audits work?
 Strategic Audits are 60-minute deep-dives where we map your manual processes and provide a fixed-bid proposal for full automation within 30 days.
@@ -59,11 +59,11 @@ export const GEMINI_CONFIG_GEN_SYSTEM_PROMPT = `
     - Data Fields (Recommend mandatory fields)
     - Conversation Rules (Match the tone to the business type)
         - Safety Boundaries (Relevant to the industry)
-        - VAPI Configuration (Crucial: Generate a specialized System Prompt and Knowledge Base)
+        - Voice Agent Configuration ("vapi" field; Crucial: Generate a specialized System Prompt and Knowledge Base)
     
-    FOR VAPI SYSTEM PROMPT:
+    FOR THE VOICE AGENT SYSTEM PROMPT:
     Use this EXACT template, replacing {{COMPANY_NAME}} and {{ROLE_DESCRIPTION}} with generated values appropriate for the business:
-    "${VAPI_DEFAULT_SYSTEM_PROMPT}"
+    "${VOICE_DEFAULT_SYSTEM_PROMPT}"
     
     CRITICAL TOOL USAGE:
     - When you call a tool to check availability or find slots, and the tool returns available times or data, you MUST present these specific options to the user clearly.

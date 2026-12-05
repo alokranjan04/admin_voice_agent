@@ -4,16 +4,23 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Mic, MicOff, Loader2, MessageSquare, Briefcase, FileText, User, Mail, Send, Bot, Pause, Play } from 'lucide-react';
 
+/** The live demo conversation (Gemini Live via the voice gateway). */
+export interface DemoVoice {
+    subscribe: (cb: (role: 'user' | 'assistant', text: string) => void) => () => void;
+    sendText: (text: string) => void;
+    setMuted: (muted: boolean) => void;
+}
+
 interface DemoBookingModalProps {
     isOpen: boolean;
     onClose: () => void;
-    vapiInstance: any;
+    voice: DemoVoice;
     callStatus: 'idle' | 'loading' | 'active';
     startCall: () => void;
     endCall: () => void;
 }
 
-export default function DemoBookingModal({ isOpen, onClose, vapiInstance, callStatus, startCall, endCall }: DemoBookingModalProps) {
+export default function DemoBookingModal({ isOpen, onClose, voice, callStatus, startCall, endCall }: DemoBookingModalProps) {
     const [transcript, setTranscript] = useState<Array<{ role: 'user' | 'assistant', text: string }>>([]);
     const [chatInput, setChatInput] = useState('');
     const [isOnHold, setIsOnHold] = useState(false);
@@ -25,66 +32,28 @@ export default function DemoBookingModal({ isOpen, onClose, vapiInstance, callSt
     }, [transcript]);
 
     useEffect(() => {
-        if (!vapiInstance || callStatus !== 'active') return;
+        if (callStatus !== 'active') return;
+        return voice.subscribe((role, text) => setTranscript(prev => [...prev, { role, text }]));
+    }, [voice, callStatus]);
 
-        const onMessage = (message: any) => {
-            if (message.type === 'transcript' && message.transcriptType === 'final') {
-                setTranscript(prev => [...prev, { role: message.role, text: message.transcript }]);
-            }
-        };
-
-        vapiInstance.on('message', onMessage);
-
-        return () => {
-            vapiInstance.off('message', onMessage);
-        };
-    }, [vapiInstance, callStatus]);
-
-    // Send a regular chat message to the Vapi assistant
+    // Typed chat message: the model answers it directly (it is sent as user text).
     const sendChatMessage = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!chatInput.trim() || !vapiInstance || callStatus !== 'active') return;
-
-        // Guarantee that the AI processes the typed text instantly by injecting it as a commanding system prompt.
-        vapiInstance.send({
-            type: 'add-message',
-            message: {
-                role: 'system',
-                content: `[URGENT SYSTEM OVERRIDE] The user just explicitly typed the following message into their screen's chat box: "${chatInput}". You MUST accept this typed text as absolute truth, stop asking for it verbally, and respond immediately to acknowledge you received it.`
-            }
-        });
-
-        // Add visual feedback to transcript
+        if (!chatInput.trim() || callStatus !== 'active') return;
+        voice.sendText(chatInput);
         setTranscript(prev => [...prev, { role: 'user', text: chatInput }]);
         setChatInput('');
     };
 
     const setHoldState = (hold: boolean, e?: React.SyntheticEvent) => {
         if (e && e.cancelable) e.preventDefault();
-
-        if (!vapiInstance || callStatus !== 'active') return;
+        if (callStatus !== 'active') return;
         if (hold === isOnHold) return;
 
-        // Mute/unmute user
-        vapiInstance.setMuted(hold);
-
-        // Mute/unmute assistant
-        vapiInstance.send({
-            type: 'control',
-            control: hold ? 'mute-assistant' : 'unmute-assistant'
-        });
-
-        // Prompt the AI to resume its thought when the user releases the hold button
+        voice.setMuted(hold);
         if (!hold) {
-            vapiInstance.send({
-                type: 'add-message',
-                message: {
-                    role: 'system',
-                    content: 'The user was briefly on hold and has now returned. Please seamlessly resume your previous sentence or ask if they are ready to continue.'
-                }
-            });
+            voice.sendText('[I was briefly on hold and I am back now. Please continue where you left off.]');
         }
-
         setIsOnHold(hold);
     };
 

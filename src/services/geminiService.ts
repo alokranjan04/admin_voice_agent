@@ -382,13 +382,14 @@ function processResult(result: any) {
     resources: parsed.resources?.map((r: any) => ({ ...r, id: r.id || Math.random().toString(36).substring(2, 9) })) || [],
     integrations: { firebase: true, googleCalendar: true, ...(parsed.integrations || {}) },
     vapi: {
-      provider: 'OpenAI',
-      model: 'gpt-4o-mini',
       temperature: 0.3,
-      voiceProvider: 'vapi',
-      voiceId: 'Mia',
-      transcriber: { provider: 'deepgram', language: 'en-IN', model: 'nova-3' },
-      ...(parsed.vapi || {})
+      transcriber: { language: 'en-IN' },
+      ...(parsed.vapi || {}),
+      // Voice comes from Gemini Live's prebuilt voices, not from the generated config.
+      provider: 'google',
+      model: 'gemini-live',
+      voiceProvider: 'gemini',
+      voiceId: 'Aoede',
     }
   } as Partial<AgentConfiguration>;
 }

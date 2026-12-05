@@ -191,7 +191,7 @@ const LeadsDashboard: React.FC<LeadsDashboardProps> = ({ leads }) => {
                     <div>
                         <h4 className="text-blue-900 font-bold text-sm">Lead Retention & Cleanup</h4>
                         <p className="text-blue-700 text-xs leading-relaxed mt-1">
-                            Temporary agents expire after <strong>30 minutes</strong> to manage costs and keep your Vapi workspace clean.
+                            Temporary agents expire after <strong>30 minutes</strong> to manage costs and keep your workspace clean.
                             Contact information is persisted in your Firebase database for long-term CRM tracking.
                         </p>
                     </div>

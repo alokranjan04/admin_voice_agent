@@ -47,9 +47,7 @@ export async function GET(
                 services: leadData.services || [],
                 locations: [],
                 vapi: {
-                    assistantId: agentId,
-                    provider: 'openai',
-                    model: 'gpt-4o-mini'
+                    assistantId: agentId
                 }
             });
         }

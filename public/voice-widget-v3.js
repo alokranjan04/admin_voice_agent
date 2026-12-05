@@ -4,9 +4,14 @@
 (function () {
     'use strict';
 
+    // Origin this script was served from = the Voice AI Admin app (session API + voice client).
+    const scriptOrigin = (function () {
+        try { return new URL(document.currentScript.src).origin; } catch (e) { return ''; }
+    })();
+
     // Widget Configuration
     const config = {
-        vapiPublicKey: window.VOICE_WIDGET_CONFIG?.vapiPublicKey || '',
+        appUrl: window.VOICE_WIDGET_CONFIG?.appUrl || scriptOrigin,
         assistantId: window.VOICE_WIDGET_CONFIG?.assistantId || '',
         orgId: window.VOICE_WIDGET_CONFIG?.orgId || null,
         agentId: window.VOICE_WIDGET_CONFIG?.agentId || null,
@@ -267,7 +272,7 @@
         window.addEventListener('VOICE_WIDGET_UPDATE', (e) => {
             console.log('Voice widget config updated', e.detail);
             Object.assign(widget.config, e.detail);
-            widget.initVapi();
+            widget.initVoice();
         });
     }
 
@@ -277,10 +282,10 @@
             this.config = config;
             this.isOpen = false;
             this.isActive = false;
-            this.vapi = null;
+            this.client = null;
 
             this.initElements();
-            this.initVapi();
+            this.initVoice();
             this.attachListeners();
         }
 
@@ -295,41 +300,55 @@
             this.visualizer = document.getElementById('voiceWidgetVisualizer');
         }
 
-        async initVapi() {
+        hasAgent() {
+            return !!(this.config.assistantId || (this.config.orgId && this.config.agentId));
+        }
+
+        loadClient() {
+            if (window.TYJVoiceClient) return Promise.resolve();
+            if (!this._loading) {
+                this._loading = new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = `${this.config.appUrl}/voice-client.js`;
+                    s.onload = resolve;
+                    s.onerror = () => { this._loading = null; reject(new Error('voice client failed to load')); };
+                    document.head.appendChild(s);
+                });
+            }
+            return this._loading;
+        }
+
+        async initVoice() {
+            if (!this.hasAgent()) {
+                console.log('[Voice Widget] Waiting for full configuration...');
+                return;
+            }
+            if (this.client) return;
             try {
-                if (!this.config.vapiPublicKey || !this.config.assistantId) {
-                    console.log('[Voice Widget] Waiting for full configuration...');
-                    return;
-                }
-
-                // If already initialized, just return
-                if (this.vapi) return;
-
-                console.log('[Voice Widget] Initializing Vapi SDK via ESM...');
-                
-                // Use dynamic import from esm.sh to get a clean, browser-ready bundle
-                // This includes all dependencies like daily-js automatically
-                const vapiModule = await import('https://esm.sh/@vapi-ai/web?bundle');
-                const VapiClass = vapiModule.default;
-
-                if (VapiClass) {
-                    this.vapi = new VapiClass(this.config.vapiPublicKey);
-                    this.setupVapiListeners();
-                    console.log('[Voice Widget] VAPI SDK initialized successfully via ESM');
-                    this.updateStatus('ready', 'Ready to assist you');
-                } else {
-                    throw new Error('Vapi class not found in ESM module');
-                }
+                await this.loadClient();
+                this.client = new window.TYJVoiceClient({
+                    appUrl: this.config.appUrl,
+                    onStatus: (s) => this.onStatus(s),
+                    onVolume: (v) => { this.level = v; },
+                    onError: (msg) => {
+                        console.error('[Voice Widget]', msg);
+                        this.updateStatus('error', 'Connection error');
+                    },
+                    onEvent: (ev) => {
+                        if (ev.type === 'transcript') {
+                            this.updateStatus('active', ev.role === 'model' ? 'Speaking...' : 'Listening to you...');
+                        }
+                    },
+                });
+                this.updateStatus('ready', 'Ready to assist you');
             } catch (err) {
                 console.error('[Voice Widget] Initialization error:', err);
                 this.updateStatus('error', 'Voice engine failed to load');
             }
         }
 
-        setupVapiListeners() {
-            if (!this.vapi) return;
-
-            this.vapi.on('call-start', () => {
+        onStatus(s) {
+            if (s === 'connected') {
                 this.updateStatus('active', 'Connected - Listening...');
                 this.isActive = true;
                 this.btn.classList.add('active');
@@ -337,32 +356,15 @@
                 this.endBtn.style.display = 'flex';
                 this.visualizer.style.display = 'flex';
                 this.animateVisualizer();
-            });
-
-            this.vapi.on('call-end', () => {
-                this.updateStatus('ready', 'Call ended');
+            } else if (s === 'disconnected') {
                 this.isActive = false;
                 this.btn.classList.remove('active');
                 this.startBtn.style.display = 'flex';
                 this.endBtn.style.display = 'none';
                 this.visualizer.style.display = 'none';
-                setTimeout(() => {
-                    this.updateStatus('ready', 'Ready to assist you');
-                }, 2000);
-            });
-
-            this.vapi.on('speech-start', () => {
-                this.updateStatus('active', 'Listening to you...');
-            });
-
-            this.vapi.on('speech-end', () => {
-                this.updateStatus('active', 'Processing...');
-            });
-
-            this.vapi.on('error', (error) => {
-                console.error('VAPI Error:', error);
-                this.updateStatus('error', 'Connection error');
-            });
+                this.updateStatus('ready', 'Call ended');
+                setTimeout(() => this.updateStatus('ready', 'Ready to assist you'), 2000);
+            }
         }
 
         attachListeners() {
@@ -389,27 +391,21 @@
         }
 
         async startCall() {
-            if (!this.vapi) {
+            if (!this.client) await this.initVoice();
+            if (!this.client) {
                 alert('Voice assistant is not configured.');
                 return;
             }
-
-            try {
-                this.updateStatus('connecting', 'Connecting...');
-                await this.vapi.start(this.config.assistantId);
-            } catch (error) {
-                console.error('Failed to start call:', error);
-                this.updateStatus('error', 'Failed to connect');
-                setTimeout(() => {
-                    this.updateStatus('ready', 'Ready to assist you');
-                }, 2000);
-            }
+            this.updateStatus('connecting', 'Connecting...');
+            await this.client.start({
+                assistantId: this.config.assistantId || undefined,
+                orgId: this.config.orgId || undefined,
+                agentId: this.config.agentId || undefined,
+            });
         }
 
         async endCall() {
-            if (this.vapi) {
-                this.vapi.stop();
-            }
+            if (this.client) this.client.stop();
         }
 
         updateStatus(state, text) {
@@ -424,8 +420,9 @@
             if (!this.isActive) return;
 
             const bars = this.visualizer.querySelectorAll('.voice-widget-bar');
+            const level = this.level || 0;
             bars.forEach(bar => {
-                const height = Math.random() * 40 + 10;
+                const height = 10 + Math.min(40, level * 40 * (0.6 + Math.random() * 0.8));
                 bar.style.height = `${height}px`;
             });
 

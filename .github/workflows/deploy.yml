@@ -10,6 +10,10 @@ env:
   REGION: us-central1
   SERVICE_NAME: voice-ai-admin
   ARTIFACT_REPOSITORY: voice-ai-repo
+  # Gemini Live voice gateway (voice-gateway/). Cloud Run URLs are deterministic per project number.
+  GATEWAY_SERVICE: voice-gateway
+  GATEWAY_URL: https://voice-gateway-376408342239.us-central1.run.app
+  APP_URL: https://tellyourjourney.com
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -46,7 +50,6 @@ jobs:
             --build-arg NEXT_PUBLIC_FIREBASE_APP_ID="${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}" \
             --build-arg NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID="${{ secrets.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID }}" \
             --build-arg NEXT_PUBLIC_GEMINI_API_KEY="${{ secrets.NEXT_PUBLIC_GEMINI_API_KEY }}" \
-            --build-arg NEXT_PUBLIC_VAPI_PUBLIC_KEY="${{ secrets.NEXT_PUBLIC_VAPI_PUBLIC_KEY }}" \
             --build-arg NEXT_PUBLIC_GOOGLE_CLIENT_ID="${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}" \
             --build-arg NEXT_PUBLIC_APP_URL="${{ secrets.NEXT_PUBLIC_APP_URL }}" \
             --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY="${{ secrets.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}" \
@@ -84,8 +87,6 @@ jobs:
             GOOGLE_CALENDAR_ID=${{ secrets.GOOGLE_CALENDAR_ID }}
             NEXT_PUBLIC_APP_URL=https://tellyourjourney.com
             NEXT_PUBLIC_GEMINI_API_KEY=${{ secrets.NEXT_PUBLIC_GEMINI_API_KEY }}
-            NEXT_PUBLIC_VAPI_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPI_PUBLIC_KEY }}
-            VITE_VAPI_PRIVATE_KEY=${{ secrets.VITE_VAPI_PRIVATE_KEY }}
             NEXT_PUBLIC_FIREBASE_API_KEY=${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
             NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
             FIREBASE_PROJECT_ID=${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
@@ -102,13 +103,54 @@ jobs:
             TWILIO_ACCOUNT_SID=${{ secrets.TWILIO_ACCOUNT_SID }}
             TWILIO_AUTH_TOKEN=${{ secrets.TWILIO_AUTH_TOKEN }}
             TWILIO_PHONE_NUMBER=${{ secrets.TWILIO_PHONE_NUMBER }}
-            VAPI_PHONE_NUMBER_ID=${{ secrets.VAPI_PHONE_NUMBER_ID }}
-            VAPI_PRIVATE_API_KEY=${{ secrets.VAPI_PRIVATE_API_KEY }}
             STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }}
             STRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }}
+            VOICE_GATEWAY_URL=${{ env.GATEWAY_URL }}
             TZ=Asia/Kolkata
             TIMEZONE=Asia/Kolkata
             BUSINESS_DAYS=1 2 3 4 5
             BUSINESS_HOURS_START=9
             BUSINESS_HOURS_END=17
             APPOINTMENT_DURATION=30
+
+  # Secrets (GEMINI_API_KEY, VOICE_GATEWAY_SECRET) are set once on the Cloud Run services and
+  # kept across deploys; this job only ships new code. See voice-gateway/README.md.
+  deploy-gateway:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Google Auth
+        uses: 'google-github-actions/auth@v3'
+        with:
+          workload_identity_provider: 'projects/376408342239/locations/global/workloadIdentityPools/github-pool/providers/github-provider'
+          service_account: 'github-deployer@incident-to-fix.iam.gserviceaccount.com'
+
+      - name: Set up Cloud SDK
+        uses: 'google-github-actions/setup-gcloud@v3'
+
+      - name: Configure Docker
+        run: gcloud auth configure-docker us-central1-docker.pkg.dev
+
+      - name: Build and Push Gateway
+        run: |-
+          IMAGE=us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPOSITORY }}/${{ env.GATEWAY_SERVICE }}:${{ github.sha }}
+          docker build -t "$IMAGE" voice-gateway
+          docker push "$IMAGE"
+
+      - name: Deploy Gateway to Cloud Run
+        uses: 'google-github-actions/deploy-cloudrun@v3'
+        with:
+          service: ${{ env.GATEWAY_SERVICE }}
+          region: ${{ env.REGION }}
+          image: us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.ARTIFACT_REPOSITORY }}/${{ env.GATEWAY_SERVICE }}:${{ github.sha }}
+          # One call = one long WebSocket request: 60 min timeout; a warm instance so a ringing phone never waits on a cold start.
+          flags: '--allow-unauthenticated --timeout=3600 --concurrency=20 --min-instances=1 --max-instances=5 --memory=512Mi --cpu=1 --service-account=voice-gateway-runtime@${{ env.PROJECT_ID }}.iam.gserviceaccount.com'
+          env_vars: |-
+            APP_URL=${{ env.APP_URL }}
+            PUBLIC_URL=${{ env.GATEWAY_URL }}
+            TELEPHONY_PROVIDER=twilio

@@ -7,7 +7,8 @@ import { CalendarView } from '@/components/CalendarView';
 import { generateConfigFromDescription, translateAgentContent } from '@/services/geminiService';
 import { saveConfiguration, auth, loginWithGoogle, logoutUser, getOrgId, getBranding, saveBranding } from '@/services/firebase';
 import { firebaseService } from '@/services/agent-ui/firebaseService';
-import { createVapiAssistant } from '@/services/vapiService';
+import { saveVoiceAgent } from '@/services/voiceAgentService';
+import { GEMINI_VOICES, toGeminiVoice } from '@/lib/voice/voices';
 import { researchBusiness } from '@/services/researchService';
 import { getTemplateByIndustry } from '@/services/templateService';
 import { AgentConfiguration, INITIAL_CONFIG, DeliveryModeType, SUPPORTED_INDUSTRIES, BrandingConfig, DEFAULT_BRANDING } from '@/types';
@@ -40,188 +41,6 @@ const TIME_ZONES = [
     'Pacific/Auckland'
 ];
 
-const VAPI_MODEL_PROVIDERS = [
-    { id: 'openai', name: 'OpenAI' },
-    { id: 'azure-openai', name: 'Azure OpenAI' },
-    { id: 'anthropic', name: 'Anthropic' },
-    { id: 'anthropic-bedrock', name: 'Anthropic Bedrock' },
-    { id: 'google', name: 'Google' },
-    { id: 'groq', name: 'Groq' },
-    { id: 'cerebras', name: 'Cerebras' },
-    { id: 'deepseek', name: 'Deepseek' },
-    { id: 'xai', name: 'Xai' },
-    { id: 'mistral', name: 'Mistral' },
-    { id: 'perplexity-ai', name: 'Perplexity AI' },
-    { id: 'together-ai', name: 'Together AI' },
-    { id: 'anyscale', name: 'Anyscale' },
-    { id: 'openrouter', name: 'Openrouter' },
-    { id: 'deepinfra', name: 'Deepinfra' },
-    { id: 'inflection-ai', name: 'Inflection AI' },
-    { id: 'custom-llm', name: 'Custom LLM' }
-];
-
-// Models validated against VAPI's accepted model list (as of 2026-03)
-const VAPI_MODELS: { [provider: string]: string[] } = {
-    'openai': ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'chatgpt-4o-latest', 'o3', 'o3-mini', 'o4-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'],
-    'google': ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
-    'groq': ['llama-3.3-70b-versatile', 'llama-3.1-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
-    'anthropic': ['claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],
-    'azure-openai': ['gpt-4.1-2025-04-14', 'gpt-4.1-mini-2025-04-14', 'gpt-4.1-nano-2025-04-14', 'gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'],
-    'deepseek': ['deepseek-chat', 'deepseek-reasoner'],
-    'mistral': ['mistral-large-latest', 'mistral-small-latest'],
-    'xai': ['grok-3', 'grok-3-fast', 'grok-beta'],
-    'together-ai': ['meta-llama/Llama-3-70b-chat-hf', 'mistralai/Mixtral-8x7B-Instruct-v0.1'],
-};
-
-const VAPI_VOICE_PROVIDERS = [
-    { id: 'vapi', name: 'Vapi' },
-    { id: 'elevenlabs', name: 'ElevenLabs' },
-    { id: 'playht', name: 'PlayHT' },
-    { id: 'rime-ai', name: 'Rime' },
-    { id: 'azure', name: 'Azure' },
-    { id: 'openai', name: 'OpenAI' },
-    { id: 'deepgram', name: 'Deepgram' },
-    { id: 'cartesia', name: 'Cartesia' },
-    { id: 'hume', name: 'Hume (EVC)' },
-    { id: 'neuphonic', name: 'Neuphonic' },
-    { id: 'smallest-ai', name: 'Smallest AI' },
-    { id: 'tavus', name: 'Tavus' },
-    { id: 'minimax', name: 'Minimax' },
-    { id: 'wellsaid', name: 'WellSaid' },
-    { id: 'orpheus', name: 'Orpheus' },
-    { id: 'lmnt', name: 'LMNT' }
-];
-
-const VAPI_TRANSCRIBER_PROVIDERS = [
-    { id: 'deepgram', name: 'Deepgram' },
-    { id: 'openai', name: 'OpenAI' },
-    { id: 'gladia', name: 'Gladia' },
-    { id: 'azure', name: 'Azure' },
-    { id: 'google', name: 'Google (Gemini)' },
-    { id: 'talkscriber', name: 'Talkscriber' }
-];
-
-const VAPI_TRANSCRIBER_MODELS: Record<string, string[]> = {
-    'openai': ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe'],
-    'google': ['gemini-2.0-flash', 'gemini-1.5-flash'],
-    'deepgram': ['nova-3', 'nova-2', 'nova-2-medical', 'nova-2-meeting', 'nova-2-phonecall', 'nova-2-voicemail'],
-    'azure': ['standard'],
-    'gladia': ['standard'],
-    'talkscriber': ['whisper']
-};
-
-const VAPI_VOICES_BY_PROVIDER: Record<string, { id: string, name: string }[]> = {
-    'vapi': [
-        // --- Hindi / Indian Accent ---
-        { id: 'Rohan', name: '🇮🇳 Rohan — Hindi Male' },
-        { id: 'Sagar', name: '🇮🇳 Sagar — Hinglish Male' },
-        { id: 'Neil', name: '🇮🇳 Neil — Hindi Male' },
-        { id: 'Leah', name: '🇮🇳 Leah — Hinglish Female' },
-        // --- English (US/AU) ---
-        { id: 'Mia', name: 'Mia — Female, US' },
-        { id: 'Jess', name: 'Jess — Female, US' },
-        { id: 'Tara', name: 'Tara — Female, US' },
-        { id: 'Zoe', name: 'Zoe — Female, US' },
-        { id: 'Paige', name: 'Paige — Female, US' },
-        { id: 'Emma', name: 'Emma — Female, US' },
-        { id: 'Kylie', name: 'Kylie — Female, AU' },
-        { id: 'Savannah', name: 'Savannah — Female, US' },
-        { id: 'Hana', name: 'Hana — Female' },
-        { id: 'Lily', name: 'Lily — Female, US' },
-        { id: 'Clara', name: 'Clara — Female' },
-        { id: 'Zac', name: 'Zac — Male, US' },
-        { id: 'Dan', name: 'Dan — Male, US' },
-        { id: 'Leo', name: 'Leo — Male, US' },
-        { id: 'Cole', name: 'Cole — Male, US' },
-        { id: 'Harry', name: 'Harry — Male, US' },
-        { id: 'Elliot', name: 'Elliot — Male, US' },
-        { id: 'Spencer', name: 'Spencer — Male, US' },
-        { id: 'Nico', name: 'Nico — Male' },
-        { id: 'Kai', name: 'Kai — Male' },
-        { id: 'Godfrey', name: 'Godfrey — Male, UK' },
-    ],
-    'deepgram': [
-        { id: 'aura-asteria-en', name: 'Asteria' },
-        { id: 'aura-luna-en', name: 'Luna' },
-        { id: 'aura-stella-en', name: 'Stella' },
-        { id: 'aura-athena-en', name: 'Athena' },
-        { id: 'aura-hera-en', name: 'Hera' },
-        { id: 'aura-orion-en', name: 'Orion' },
-        { id: 'aura-arcas-en', name: 'Arcas' },
-        { id: 'aura-perseus-en', name: 'Perseus' },
-        { id: 'aura-zeus-en', name: 'Zeus' },
-    ],
-    'azure': [
-        // --- Hindi (India) ---
-        { id: 'hi-IN-SwaraNeural', name: '🇮🇳 Swara — Hindi Female' },
-        { id: 'hi-IN-AnanyaNeural', name: '🇮🇳 Ananya — Hindi Female' },
-        { id: 'hi-IN-NeerjaNeural', name: '🇮🇳 Neerja — Hindi Female' },
-        { id: 'hi-IN-MadhurNeural', name: '🇮🇳 Madhur — Hindi Male' },
-        { id: 'hi-IN-RehaanNeural', name: '🇮🇳 Rehaan — Hindi Male' },
-        { id: 'en-IN-NeerjaNeural', name: '🇮🇳 Neerja — English Indian Female' },
-        { id: 'en-IN-PrabhatNeural', name: '🇮🇳 Prabhat — English Indian Male' },
-        // --- English ---
-        { id: 'en-US-JennyNeural', name: 'Jenny — English US Female' },
-        { id: 'en-US-GuyNeural', name: 'Guy — English US Male' },
-        { id: 'en-GB-SoniaNeural', name: 'Sonia — English UK Female' },
-        { id: 'en-GB-RyanNeural', name: 'Ryan — English UK Male' },
-        { id: 'en-AU-NatashaNeural', name: 'Natasha — English AU Female' },
-    ],
-    'elevenlabs': [
-        { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah - mature, reassuring, confident' },
-        { id: 'pqHfZKP75CvOlQylNhV4', name: 'Bill - trustworthy' },
-        { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum - intense, gruff' },
-        { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie - natural' },
-        { id: 'XB0fDUnXU5powFXDhCwa', name: 'Charlotte - seductive, mature' },
-        { id: 'iP95p4xoKVk53GoZ742B', name: 'Chris - casual, authentic' },
-        { id: 'onwK4e9ZLuTAKqWW03F9', name: 'Daniel - calm, British' },
-        { id: 'cjVigY5qzO86Huf0OWal', name: 'Eric - friendly' },
-        { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George - warm' },
-        { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica - friendly' },
-        { id: 'FGY2WhTYpPnrIDTdsKH5', name: 'Laura - upbeat' },
-        { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam - articulate' },
-        { id: 'pFZP5JQG7iQjIQuC4Bku', name: 'Lily - warm, British' },
-        { id: 'nPczCjzI2devNBz1zQrb', name: 'Brian - deep' },
-        { id: 'XrExE9yKIg1WjnnlVkGX', name: 'Matilda - confident, warm' },
-    ]
-};
-
-const VAPI_VOICE_MODELS: Record<string, string[]> = {
-    'elevenlabs': [
-        'eleven_multilingual_v2', 
-        'eleven_turbo_v2', 
-        'eleven_turbo_v2_5', 
-        'eleven_flash_v2', 
-        'eleven_flash_v2_5', 
-        'eleven_english_v1', 
-        'eleven_v3'
-    ]
-};
-
-const VAPI_LANGUAGES = [
-    { id: 'multilingual', name: 'Multilingual' },
-    { id: 'en', name: 'English' },
-    { id: 'en-US', name: 'English (US)' },
-    { id: 'en-GB', name: 'English (UK)' },
-    { id: 'en-IN', name: 'English (India)' },
-    { id: 'hi', name: 'Hindi' },
-    { id: 'es', name: 'Spanish' },
-    { id: 'fr', name: 'French' },
-    { id: 'de', name: 'German' },
-    { id: 'it', name: 'Italian' },
-    { id: 'pt', name: 'Portuguese' },
-    { id: 'ja', name: 'Japanese' },
-    { id: 'ko', name: 'Korean' },
-    { id: 'zh', name: 'Chinese' },
-];
-
-const VAPI_BACKGROUND_SOUNDS = [
-    { id: 'off', name: 'Off' },
-    { id: 'office', name: 'Office' },
-    { id: 'default', name: 'Default' },
-    { id: 'custom', name: 'Custom' },
-];
-
 export default function AdminPage() {
     const [user, setUser] = useState<User | null>(null);
     const [authLoading, setAuthLoading] = useState(true);
@@ -248,23 +67,16 @@ export default function AdminPage() {
     const [plan, setPlan] = useState<'BASIC' | 'PRO'>('BASIC');
     const [isBillingLoading, setIsBillingLoading] = useState(false);
     const [isCalling, setIsCalling] = useState(false);
-    const [vapiAssistantId, setVapiAssistantId] = useState<string | null>(null);
+    const [vapiAssistantId, setVapiAssistantId] = useState<string | null>(null); // voice agent id (field name kept for stored data)
     const fileInputRef = useRef<HTMLInputElement>(null);
     const avatarFileInputRef = useRef<HTMLInputElement>(null);
-    // Normalize voiceProvider casing and reset voiceId if invalid for the current provider
+    // Voices are Gemini Live prebuilt voices; map legacy (Vapi/ElevenLabs/Azure) ids once.
     useEffect(() => {
-        const rawProvider = (config.vapi.voiceProvider || '').toLowerCase();
-        const validProvider = VAPI_VOICES_BY_PROVIDER[rawProvider] ? rawProvider : 'vapi';
-        const options = VAPI_VOICES_BY_PROVIDER[validProvider];
-        const isVoiceValid = options.some(v => v.id === config.vapi.voiceId);
-        const updates: any = {};
-        // Normalize casing: 'ElevenLabs' → 'elevenlabs', 'VAPI' → 'vapi', etc.
-        if (config.vapi.voiceProvider !== validProvider) updates.voiceProvider = validProvider;
-        if (!isVoiceValid) updates.voiceId = options[0]?.id || 'Rohan';
-        if (Object.keys(updates).length > 0) {
-            setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, ...updates } }));
+        const voice = toGeminiVoice(config.vapi.voiceId);
+        if (config.vapi.voiceId !== voice || config.vapi.voiceProvider !== 'gemini') {
+            setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, voiceProvider: 'gemini', voiceId: voice } }));
         }
-    }, [config.vapi.voiceProvider, config.vapi.voiceId]);
+    }, [config.vapi.voiceId, config.vapi.voiceProvider]);
 
     // Handle Stripe Checkout Success Redirect
     useEffect(() => {
@@ -519,14 +331,14 @@ export default function AdminPage() {
 
     const handleDeleteAgent = async (agentId: string, agentName: string, e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!confirm(`Delete "${agentName}"?\n\nThis will permanently remove the agent from Firebase and VAPI. This cannot be undone.`)) return;
+        if (!confirm(`Delete "${agentName}"?\n\nThis will permanently remove the agent and its voice agent. This cannot be undone.`)) return;
         try {
             const { getAgentConfig, deleteAgentConfig } = await import('@/services/firebase');
             const agentConfig: any = await getAgentConfig(agentId);
             const vapiAssId = agentConfig?.vapi?.assistantId;
             if (vapiAssId) {
                 const token = await user?.getIdToken();
-                await fetch('/api/vapi/assistant/delete', {
+                await fetch('/api/voice/agent/delete', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
                     body: JSON.stringify({ assistantId: vapiAssId })
@@ -549,9 +361,8 @@ export default function AdminPage() {
         if (language === 'English') return;
         setIsTranslating(true);
         try {
-            const voiceProvider = (config.vapi.voiceProvider || 'vapi').toLowerCase();
-            const isNativeHindiTTS = voiceProvider === 'azure' || voiceProvider === 'elevenlabs';
-            const isHinglish = language === 'Hindi' && !isNativeHindiTTS;
+            // Gemini Live speaks Hindi natively; keep the Hinglish greeting style that worked well.
+            const isHinglish = language === 'Hindi';
 
             if (isHinglish) {
                 // Hinglish mode: only translate the first message (the spoken greeting).
@@ -641,7 +452,7 @@ export default function AdminPage() {
         setIsCalling(true);
         try {
             const token = await user?.getIdToken();
-            const response = await fetch('/api/vapi/call', {
+            const response = await fetch('/api/voice/call', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) },
                 body: JSON.stringify({
@@ -718,19 +529,19 @@ export default function AdminPage() {
             const savedAgentId = await saveConfiguration(config);
             setActiveAgentId(savedAgentId);
             await loadAgents();
-            if (!isDemoMode && config.vapi.provider) {
+            if (!isDemoMode) {
                 try {
-                    const vapiRes = await createVapiAssistant(config);
-                    if (vapiRes && vapiRes.id) {
-                        setVapiAssistantId(vapiRes.id);
-                        // Save assistantId back to Firebase so delete can reference it
+                    const agentRes = await saveVoiceAgent(config);
+                    if (agentRes && agentRes.id) {
+                        setVapiAssistantId(agentRes.id);
+                        // Save the voice agent id back to Firebase so calls/delete can reference it
                         const { saveConfiguration: save } = await import('@/services/firebase');
-                        await save({ ...config, vapi: { ...config.vapi, assistantId: vapiRes.id } } as any);
+                        await save({ ...config, vapi: { ...config.vapi, assistantId: agentRes.id } } as any);
                     }
                     handleLaunchClient();
-                } catch (vapiError: any) {
-                    console.error("VAPI Error", vapiError);
-                    alert(`Saved to Cloud, but VAPI creation failed: ${vapiError.message}`);
+                } catch (voiceError: any) {
+                    console.error("Voice agent error", voiceError);
+                    alert(`Saved to Cloud, but the voice agent could not be saved: ${voiceError.message}`);
                 }
             }
             setIsLocked(true);
@@ -829,7 +640,7 @@ export default function AdminPage() {
                         </div>
                         <h1 className="text-4xl font-extrabold text-white tracking-tight">Configuration Submitted!</h1>
                         <p className="text-slate-400 text-lg max-w-md">
-                            Your Voice AI Agent has been updated and the VAPI assistant is ready for action.
+                            Your Voice AI Agent has been updated and the voice agent is ready for action.
                         </p>
                     </div>
 
@@ -855,7 +666,7 @@ export default function AdminPage() {
                                     return `<!-- Voice AI Widget -->
 <script>
   window.VOICE_WIDGET_CONFIG = {
-    vapiPublicKey: "${process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || 'your-vapi-public-key'}",
+    appUrl: "${clientBaseUrl}",
     assistantId: "${vapiAssistantId || 'your-assistant-id'}",
     orgId: "${orgId}",
     agentId: "${agentId}",
@@ -876,7 +687,7 @@ export default function AdminPage() {
                                     const embedCode = `<!-- Voice AI Widget -->
 <script>
   window.VOICE_WIDGET_CONFIG = {
-    vapiPublicKey: "${process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || 'your-vapi-public-key'}",
+    appUrl: "${clientBaseUrl}",
     assistantId: "${vapiAssistantId || 'your-assistant-id'}",
     orgId: "${orgId}",
     agentId: "${agentId}",
@@ -1309,84 +1120,26 @@ export default function AdminPage() {
                     </div>
                 </section>
 
-                {/* VAPI Configuration */}
+                {/* Voice Agent Configuration (Gemini Live) */}
                 <section id="vapi" className="space-y-6 scroll-mt-24 pb-20">
                     <div className="border-b border-slate-200 pb-4">
-                        <h2 className="text-2xl font-bold text-slate-800">Section J: VAPI Configuration</h2>
+                        <h2 className="text-2xl font-bold text-slate-800">Section J: Voice Agent (Gemini Live)</h2>
                     </div>
                     <div className="bg-white p-6 border rounded-lg shadow-sm space-y-6">
 
-                        {/* New Vapi Settings Grid */}
                         <div className="grid grid-cols-2 gap-6 p-4 bg-slate-50 border rounded-lg">
-                            <div className="space-y-1">
-                                <label className="text-xs font-bold text-slate-600 uppercase">Provider</label>
-                                <select
-                                    className="w-full p-2 text-sm border rounded bg-white"
-                                    value={config.vapi.provider || "openai"}
-                                    onChange={e => {
-                                        const newProvider = e.target.value;
-                                        const defaultModel = VAPI_MODELS[newProvider]?.[0] || '';
-                                        setConfig(prev => ({
-                                            ...prev,
-                                            vapi: {
-                                                ...prev.vapi,
-                                                provider: newProvider,
-                                                model: defaultModel
-                                            }
-                                        }));
-                                    }}
-                                >
-                                    {VAPI_MODEL_PROVIDERS.map(opt => (
-                                        <option key={opt.id} value={opt.id}>{opt.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="space-y-1">
-                                <label className="text-xs font-bold text-slate-600 uppercase">Model</label>
-                                <select
-                                    className="w-full p-2 text-sm border rounded bg-white"
-                                    value={config.vapi.model || ""}
-                                    onChange={e => setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, model: e.target.value } }))}
-                                >
-                                    {(VAPI_MODELS[config.vapi.provider?.toLowerCase() || 'openai'] || []).map(opt => (
-                                        <option key={opt} value={opt}>{opt}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="space-y-1">
-                                <label className="text-xs font-bold text-slate-600 uppercase">Voice Provider</label>
-                                <select
-                                    className="w-full p-2 text-sm border rounded bg-white"
-                                    value={(config.vapi.voiceProvider || 'vapi').toLowerCase()}
-                                    onChange={e => {
-                                        const newProvider = e.target.value;
-                                        const defaultVoice = VAPI_VOICES_BY_PROVIDER[newProvider]?.[0]?.id || '';
-                                        setConfig(prev => ({
-                                            ...prev,
-                                            vapi: {
-                                                ...prev.vapi,
-                                                voiceProvider: newProvider,
-                                                voiceId: defaultVoice
-                                            }
-                                        }));
-                                    }}
-                                >
-                                    {VAPI_VOICE_PROVIDERS.map(opt => (
-                                        <option key={opt.id} value={opt.id}>{opt.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1 col-span-2">
                                 <label className="text-xs font-bold text-slate-600 uppercase">Voice</label>
                                 <select
                                     className="w-full p-2 text-sm border rounded bg-white"
-                                    value={config.vapi.voiceId || ""}
-                                    onChange={e => setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, voiceId: e.target.value } }))}
+                                    value={toGeminiVoice(config.vapi.voiceId)}
+                                    onChange={e => setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, voiceProvider: 'gemini', voiceId: e.target.value } }))}
                                 >
-                                    {(VAPI_VOICES_BY_PROVIDER[config.vapi.voiceProvider?.toLowerCase() || 'vapi'] || VAPI_VOICES_BY_PROVIDER['vapi']).map(opt => (
+                                    {GEMINI_VOICES.map(opt => (
                                         <option key={opt.id} value={opt.id}>{opt.name}</option>
                                     ))}
                                 </select>
+                                <p className="text-xs text-slate-400">Speech is generated natively by Gemini Live (any language, one voice for phone and web).</p>
                             </div>
 
                             {/* Content Language + Translate */}
@@ -1413,8 +1166,7 @@ export default function AdminPage() {
                                             };
                                             const isoCode = LANG_TO_ISO[lang] || 'en';
 
-                                            // Always sync transcriber language with content language
-                                            const currentProvider = (config.vapi.voiceProvider || 'vapi').toLowerCase();
+                                            // The agent speaks the content language (stored as transcriber.language)
                                             setConfig(prev => ({
                                                 ...prev,
                                                 vapi: {
@@ -1423,9 +1175,6 @@ export default function AdminPage() {
                                                         ...prev.vapi.transcriber,
                                                         language: isoCode,
                                                     },
-                                                    // Auto-switch voice for Hindi
-                                                    ...(lang === 'Hindi' && currentProvider === 'vapi' ? { voiceProvider: 'vapi', voiceId: 'Rohan' } : {}),
-                                                    ...(lang === 'Hindi' && currentProvider === 'azure' ? { voiceId: 'hi-IN-SwaraNeural' } : {}),
                                                 }
                                             }));
 
@@ -1467,21 +1216,6 @@ export default function AdminPage() {
                                 <p className="text-xs text-slate-400">Auto-translates the first message when you select a language. Click "Reset to English" if the system prompt gets into a non-English state.</p>
                             </div>
 
-                            {/* Voice Model Selection (Conditional for ElevenLabs) */}
-                            {config.vapi.voiceProvider?.toLowerCase() === 'elevenlabs' && (
-                                <div className="space-y-1 col-span-2">
-                                    <label className="text-xs font-bold text-slate-600 uppercase">Voice Model</label>
-                                    <select
-                                        className="w-full p-2 text-sm border rounded bg-white"
-                                        value={config.vapi.voiceModel || "eleven_turbo_v2_5"}
-                                        onChange={e => setConfig(prev => ({ ...prev, vapi: { ...prev.vapi, voiceModel: e.target.value } }))}
-                                    >
-                                        {(VAPI_VOICE_MODELS['elevenlabs'] || []).map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
                         </div>
 
                         <div className="p-4 bg-slate-50 border rounded-lg grid grid-cols-3 gap-4">

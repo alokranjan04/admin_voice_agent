@@ -22,7 +22,7 @@ import ErrorBoundary from '@/components/agent-ui/ErrorBoundary';
 // Maybe it was removed? 
 // I'll import it just in case, but comment it out if unused.
 
-import { voiceService, LogEntry } from '@/services/agent-ui/vapiService';
+import { voiceService, LogEntry } from '@/services/agent-ui/voiceService';
 import { calendarService } from '@/services/agent-ui/calendarService';
 import { firebaseService } from '@/services/agent-ui/firebaseService';
 import { formatMessage, renderFormattedMessage } from '@/utils/agent-ui/messageFormatter';
@@ -89,7 +89,6 @@ const AgentInterface: React.FC<AgentInterfaceProps> = ({ initialOrgId, initialAg
 
     // getEnvVar
     const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || FALLBACK_GOOGLE_CLIENT_ID;
-    const vapiKey = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || process.env.VITE_VAPI_PUBLIC_KEY;
 
     useEffect(() => {
         // Initial setup
@@ -317,10 +316,6 @@ const AgentInterface: React.FC<AgentInterfaceProps> = ({ initialOrgId, initialAg
         } else {
             setError(null);
             setLogs([]);
-            if (!vapiKey) {
-                setError('API Key is missing (NEXT_PUBLIC_VAPI_PUBLIC_KEY).');
-                return;
-            }
             await voiceService.connect(config, { 
                 muteAssistant: options.silent,
                 assistantId: initialAssistantId || config.vapi?.assistantId 

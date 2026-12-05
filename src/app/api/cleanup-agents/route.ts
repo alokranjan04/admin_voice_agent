@@ -1,19 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { deleteAgent } from '@/lib/voice/agents';
 
 /**
- * API Route to cleanup temporary "Test Drive" agents from Vapi and Firebase.
+ * API Route to cleanup temporary "Test Drive" agents (voice_agents + tracking docs).
  * Should be triggered by a cron job (e.g., every 30 mins).
  */
 export async function GET(req: Request) {
     try {
         if (!adminDb) {
             return NextResponse.json({ error: 'Firestore Admin not initialized' }, { status: 500 });
-        }
-
-        const vapiApiKey = process.env.VITE_VAPI_PRIVATE_KEY || process.env.VAPI_PRIVATE_API_KEY;
-        if (!vapiApiKey) {
-            return NextResponse.json({ error: 'Vapi API key missing' }, { status: 500 });
         }
 
         // 1. Fetch expired agents
@@ -29,7 +25,7 @@ export async function GET(req: Request) {
 
         const results = {
             found: expiredSnapshot.size,
-            deletedVapi: 0,
+            deletedAgents: 0,
             deletedFirebase: 0,
             errors: [] as string[]
         };
@@ -40,22 +36,9 @@ export async function GET(req: Request) {
             const assistantId = data.assistantId;
 
             try {
-                // Delete from Vapi
-                console.log(`[Cleanup] Deleting Vapi Assistant: ${assistantId}`);
-                const vapiResponse = await fetch(`https://api.vapi.ai/assistant/${assistantId}`, {
-                    method: 'DELETE',
-                    headers: {
-                        'Authorization': `Bearer ${vapiApiKey}`
-                    }
-                });
-
-                if (vapiResponse.ok) {
-                    results.deletedVapi++;
-                } else {
-                    const err = await vapiResponse.json();
-                    console.warn(`[Cleanup] Vapi Delete failed for ${assistantId}:`, err);
-                    // We continue even if Vapi fails (agent might already be gone)
-                }
+                // Delete the voice agent definition
+                await deleteAgent(assistantId);
+                results.deletedAgents++;
 
                 // Delete from Firebase tracking
                 await doc.ref.delete();

@@ -4,9 +4,14 @@
 (function () {
     'use strict';
 
-    // 1. Initial Configuration & Default Tokens
+    // Origin this script was served from = the Voice AI Admin app (session API + voice client).
+    const scriptOrigin = (function () {
+        try { return new URL(document.currentScript.src).origin; } catch (e) { return ''; }
+    })();
+
+    // 1. Initial Configuration
     const config = {
-        vapiPublicKey: window.VOICE_WIDGET_CONFIG?.vapiPublicKey || '3413ee7b-c5f5-4dc3-93f1-a2185da2aa15',
+        appUrl: window.VOICE_WIDGET_CONFIG?.appUrl || scriptOrigin,
         assistantId: window.VOICE_WIDGET_CONFIG?.assistantId || '',
         orgId: window.VOICE_WIDGET_CONFIG?.orgId || '',
         agentId: window.VOICE_WIDGET_CONFIG?.agentId || '',
@@ -265,7 +270,7 @@
         constructor() {
             this.isOpen = false;
             this.status = 'disconnected';
-            this.vapi = null;
+            this.client = null;
             this.currentVolume = 0;
             this.animationId = null;
 
@@ -352,28 +357,28 @@
             this.canvas.height = rect.height;
         }
 
-        async loadSDK() {
-            try {
-                const module = await import('https://esm.sh/@vapi-ai/web?bundle');
-                const VapiClass = module.default;
-                
-                this.vapi = new VapiClass(config.vapiPublicKey);
-                this.setupVapiListeners();
-                this.updateUI('disconnected');
-            } catch (err) {
-                console.error('[VoiceWidget] SDK Load Failed:', err);
-                this.statusText.textContent = 'Service unavailable';
-            }
-        }
-
-        setupVapiListeners() {
-            if (!this.vapi) return;
-            this.vapi.on('call-start', () => this.updateUI('connected'));
-            this.vapi.on('call-end', () => this.updateUI('disconnected'));
-            this.vapi.on('volume-level', (v) => { this.currentVolume = v; });
-            this.vapi.on('error', (e) => {
-                console.error('[VoiceWidget] Vapi Error:', e);
-                this.updateUI('disconnected');
+        loadSDK() {
+            return new Promise((resolve) => {
+                const ready = () => {
+                    this.client = new window.TYJVoiceClient({
+                        appUrl: config.appUrl,
+                        onStatus: (st) => this.updateUI(st),
+                        onVolume: (v) => { this.currentVolume = v; },
+                        onError: (e) => console.error('[VoiceWidget] Voice error:', e),
+                    });
+                    this.updateUI('disconnected');
+                    resolve();
+                };
+                if (window.TYJVoiceClient) return ready();
+                const s = document.createElement('script');
+                s.src = `${config.appUrl}/voice-client.js`;
+                s.onload = ready;
+                s.onerror = () => {
+                    console.error('[VoiceWidget] Voice client failed to load');
+                    this.statusText.textContent = 'Service unavailable';
+                    resolve();
+                };
+                document.head.appendChild(s);
             });
         }
 
@@ -389,16 +394,15 @@
         }
 
         async handleToggleCall() {
-            if (this.status === 'connected') {
-                this.vapi.stop();
+            if (!this.client) return;
+            if (this.status === 'connected' || this.status === 'connecting') {
+                this.client.stop();
             } else {
-                this.updateUI('connecting');
-                try {
-                    await this.vapi.start(config.assistantId);
-                } catch (e) {
-                    console.error('[VoiceWidget] Start failed:', e);
-                    this.updateUI('disconnected');
-                }
+                await this.client.start({
+                    assistantId: config.assistantId || undefined,
+                    orgId: config.orgId || undefined,
+                    agentId: config.agentId || undefined,
+                });
             }
         }
 

@@ -52,31 +52,18 @@ export default function BusinessLandingPage() {
     }, [orgId, agentId]);
 
     // Derived variables used in effects and render
-    const vapiPublicKey = typeof window !== 'undefined'
-        ? (window as any).NEXT_PUBLIC_VAPI_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || '3413ee7b-c5f5-4dc3-93f1-a2185da2aa15'
-        : '';
-
-    const vapiAssistantId = (config?.vapi as any)?.assistantId || '';
-
-    // Log VAPI status for debugging
-    useEffect(() => {
-        if (loading) return;
-        console.log(`[VAPI Debug] Public Key Present: ${!!vapiPublicKey}, Assistant ID: ${vapiAssistantId}`);
-    }, [loading, vapiPublicKey, vapiAssistantId]);
+    // Voice agent for this page (Gemini Live via the voice gateway)
+    const voiceAssistantId = (config?.vapi as any)?.assistantId || '';
+    const hasVoiceAgent = !!(voiceAssistantId || (orgId && agentId));
 
     // 2. Hook for voice widget attachment
     useEffect(() => {
-        // Only attach if we have valid VAPI configuration
-        if (!vapiPublicKey || !vapiAssistantId) {
-            console.warn('VAPI configuration missing, voice button will not be functional');
-            return;
-        }
+        if (loading || !hasVoiceAgent) return;
 
         // Configure the voice widget
         if (typeof window !== 'undefined') {
             const widgetConfig = {
-                vapiPublicKey: vapiPublicKey,
-                assistantId: vapiAssistantId,
+                assistantId: voiceAssistantId,
                 orgId: orgId,
                 agentId: agentId,
                 position: 'bottom-right',
@@ -130,7 +117,7 @@ export default function BusinessLandingPage() {
             if (checkInterval) clearInterval(checkInterval);
             if (cleanupHandler) cleanupHandler();
         };
-    }, [vapiPublicKey, vapiAssistantId, orgId, agentId]);
+    }, [loading, hasVoiceAgent, voiceAssistantId, orgId, agentId]);
 
     // Early returns for loading and error states
     if (loading) {
@@ -323,10 +310,9 @@ export default function BusinessLandingPage() {
                 strategy="afterInteractive"
                 onLoad={() => {
                     console.log("[Business Page] Voice widget script loaded successfully.");
-                    if (vapiPublicKey && vapiAssistantId) {
+                    if (hasVoiceAgent) {
                         const widgetConfig = {
-                            vapiPublicKey: vapiPublicKey,
-                            assistantId: vapiAssistantId,
+                            assistantId: voiceAssistantId,
                             orgId: orgId,
                             agentId: agentId,
                             position: 'bottom-right',

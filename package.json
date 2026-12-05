@@ -17,7 +17,6 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "@stripe/stripe-js": "^8.7.0",
-    "@vapi-ai/web": "^2.5.2",
     "axios": "^1.13.4",
     "dotenv": "^17.2.4",
     "firebase": "^12.9.0",

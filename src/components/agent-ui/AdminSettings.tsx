@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { GEMINI_VOICES, toGeminiVoice } from '@/lib/voice/voices';
 import { X, Save, Check, Calendar as CalendarIcon, AlertTriangle, Shield, Zap, Copy, MessageSquare } from 'lucide-react';
 import { BusinessConfig } from '@/types/agent-ui/types';
 import { firebaseService } from '@/services/agent-ui/firebaseService';
@@ -258,7 +259,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                         </div>
                     </div>
 
-                    {/* VAPI CONFIGURATION */}
+                    {/* VOICE CONFIGURATION */}
                     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                         <div className="flex items-center gap-4 mb-5">
                             <div className="w-12 h-12 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600 ring-1 ring-indigo-100">
@@ -272,77 +273,22 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
 
                         <div className="flex flex-col gap-4 p-4 bg-slate-50 rounded-xl border border-slate-100 shadow-inner">
 
-                            {/* Provider & Model Row */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase">Provider</label>
-                                    <select
-                                        className="w-full bg-white border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                                        value={config.vapi?.provider || "OpenAI"}
-                                        onChange={(e) => {
-                                            const newConfig = { ...config, vapi: { ...(config.vapi || {}), provider: e.target.value } };
-                                            setConfig(newConfig);
-                                            handleAutoSave(newConfig);
-                                        }}
-                                    >
-                                        {["OpenAI", "Azure OpenAI", "Anthropic", "Anthropic bedrock", "Google", "Custom llm", "Groq", "Cerebras", "Deep seek", "Xai", "Mistral"].map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase">Model</label>
-                                    <select
-                                        className="w-full bg-white border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                                        value={config.vapi?.model || "GPT 4o Mini Cluster"}
-                                        onChange={(e) => {
-                                            const newConfig = { ...config, vapi: { ...(config.vapi || {}), model: e.target.value } };
-                                            setConfig(newConfig);
-                                            handleAutoSave(newConfig);
-                                        }}
-                                    >
-                                        {["GPT 4o Mini Cluster", "GPT 4.1", "GPT 4.1 Mini", "GPT 4.1 Nano", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"].map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            {/* Voice Provider & Voice ID Row */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase">Voice Provider</label>
-                                    <select
-                                        className="w-full bg-white border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                                        value={config.vapi?.voiceProvider || "OpenAI"}
-                                        onChange={(e) => {
-                                            const newConfig = { ...config, vapi: { ...(config.vapi || {}), voiceProvider: e.target.value } };
-                                            setConfig(newConfig);
-                                            handleAutoSave(newConfig);
-                                        }}
-                                    >
-                                        {["OpenAI", "Vapi", "Cartesia", "11labs", "Rime AI", "LMNT", "Deepgram", "Azure", "MiniMax", "Neuphonic", "Smallest AI"].map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase">Voice</label>
-                                    {/* If Provider is OpenAI, show standard voices. Else text input or different list? User screenshot showed simple dropdown for Alloy/Onyx context */}
-                                    <select
-                                        className="w-full bg-white border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                                        value={config.vapi?.voiceId || "alloy"}
-                                        onChange={(e) => {
-                                            const newConfig = { ...config, vapi: { ...(config.vapi || {}), voiceId: e.target.value } };
-                                            setConfig(newConfig);
-                                            handleAutoSave(newConfig);
-                                        }}
-                                    >
-                                        {["alloy", "echo", "fable", "onyx", "nova", "shimmer"].map(opt => (
-                                            <option key={opt} value={opt} className="capitalize">{opt}</option>
-                                        ))}
-                                    </select>
-                                </div>
+                            {/* Voice (Gemini Live prebuilt voices) */}
+                            <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase">Voice</label>
+                                <select
+                                    className="w-full bg-white border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
+                                    value={toGeminiVoice(config.vapi?.voiceId)}
+                                    onChange={(e) => {
+                                        const newConfig = { ...config, vapi: { ...(config.vapi || {}), voiceProvider: 'gemini', voiceId: e.target.value } };
+                                        setConfig(newConfig);
+                                        handleAutoSave(newConfig);
+                                    }}
+                                >
+                                    {GEMINI_VOICES.map(opt => (
+                                        <option key={opt.id} value={opt.id}>{opt.name}</option>
+                                    ))}
+                                </select>
                             </div>
 
                             <div className="flex items-center justify-between pt-2 border-t border-slate-200/50 mt-1">
@@ -445,7 +391,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                         </div>
                     </div>
 
-                    {/* TEXT CHATBOT (VAPI) CONFIGURATION */}
+                    {/* TEXT CHATBOT CONFIGURATION */}
                     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                         <div className="flex items-center justify-between mb-2">
                             <div className="flex items-center gap-4">
@@ -484,7 +430,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                         </div>
                     </div>
 
-                    {/* EMBED TEXT CHATBOT (VAPI) */}
+                    {/* EMBED TEXT CHATBOT */}
                     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                         <div className="flex items-center gap-4 mb-5">
                             <div className="w-12 h-12 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600 ring-1 ring-indigo-100">

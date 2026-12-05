@@ -1,7 +1,7 @@
 import { 
-  VAPI_DEFAULT_FIRST_MESSAGE, 
-  VAPI_DEFAULT_KNOWLEDGE_BASE, 
-  VAPI_DEFAULT_SYSTEM_PROMPT,
+  VOICE_DEFAULT_FIRST_MESSAGE, 
+  VOICE_DEFAULT_KNOWLEDGE_BASE, 
+  VOICE_DEFAULT_SYSTEM_PROMPT,
   AEROSYNC_SYSTEM_PROMPT,
   AEROSYNC_KNOWLEDGE_BASE
 } from '../config/prompts';
@@ -126,6 +126,7 @@ export interface Integrations {
 
 
 
+/** Voice agent settings. Stored under `vapi` for compatibility with existing Firestore documents. */
 export interface VapiConfiguration {
   systemPrompt: string;
   provider: string;
@@ -200,13 +201,12 @@ export const INITIAL_CONFIG: AgentConfiguration = {
   operationMode: 'Production',
   vapi: {
     systemPrompt: '',
-    provider: 'Google',
-    model: 'gemini-2.0-flash',
+    provider: 'google',
+    model: 'gemini-live',
     firstMessage: '',
     temperature: 0.1,
-    voiceProvider: 'vapi',
-    voiceId: 'Mia',
-    voiceModel: 'eleven_turbo_v2_5',
+    voiceProvider: 'gemini',
+    voiceId: 'Aoede',
     transcriber: {
       provider: 'deepgram',
       language: 'en-US',

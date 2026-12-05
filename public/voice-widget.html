@@ -304,15 +304,15 @@
         </div>
     </div>
 
-    <!-- VAPI SDK -->
-    <script src="https://cdn.jsdelivr.net/npm/@vapi-ai/web@latest/dist/index.js"></script>
+    <!-- Gemini Live voice client (served by the Voice AI Admin app) -->
+    <script src="/voice-client.js"></script>
 
     <script>
         // Voice Widget Configuration
         const VOICE_WIDGET_CONFIG = {
-            // Replace with your actual VAPI public key
-            vapiPublicKey: 'YOUR_VAPI_PUBLIC_KEY',
-            // Replace with your assistant ID
+            // Voice AI Admin app URL ('' = same origin)
+            appUrl: '',
+            // Replace with your assistant (voice agent) ID
             assistantId: 'YOUR_ASSISTANT_ID',
             // Optional: Organization and Agent IDs for multi-tenancy
             orgId: null,
@@ -324,7 +324,7 @@
                 this.config = config;
                 this.isOpen = false;
                 this.isActive = false;
-                this.vapi = null;
+                this.client = null;
 
                 this.init();
             }
@@ -340,10 +340,16 @@
                 this.statusText = document.getElementById('statusText');
                 this.visualizer = document.getElementById('visualizer');
 
-                // Initialize VAPI
-                if (window.Vapi && this.config.vapiPublicKey) {
-                    this.vapi = new window.Vapi(this.config.vapiPublicKey);
-                    this.setupVapiListeners();
+                // Initialize the voice client
+                if (window.TYJVoiceClient) {
+                    this.client = new window.TYJVoiceClient({
+                        appUrl: this.config.appUrl,
+                        onStatus: (st) => this.onStatus(st),
+                        onError: (msg) => {
+                            console.error('Voice error:', msg);
+                            this.updateStatus('error', 'Connection error');
+                        },
+                    });
                 }
 
                 // Attach event listeners
@@ -360,10 +366,8 @@
                 });
             }
 
-            setupVapiListeners() {
-                if (!this.vapi) return;
-
-                this.vapi.on('call-start', () => {
+            onStatus(st) {
+                if (st === 'connected') {
                     this.updateStatus('active', 'Connected - Listening...');
                     this.isActive = true;
                     this.btn.classList.add('active');
@@ -371,34 +375,15 @@
                     this.endBtn.style.display = 'flex';
                     this.visualizer.style.display = 'flex';
                     this.animateVisualizer();
-                });
-
-                this.vapi.on('call-end', () => {
+                } else if (st === 'disconnected') {
                     this.updateStatus('ready', 'Call ended');
                     this.isActive = false;
                     this.btn.classList.remove('active');
                     this.startBtn.style.display = 'flex';
                     this.endBtn.style.display = 'none';
                     this.visualizer.style.display = 'none';
-                    setTimeout(() => {
-                        this.updateStatus('ready', 'Ready to assist you');
-                    }, 2000);
-                });
-
-                this.vapi.on('speech-start', () => {
-                    this.updateStatus('active', 'Listening to you...');
-                });
-
-                this.vapi.on('speech-end', () => {
-                    this.updateStatus('active', 'Processing...');
-                });
-
-                this.vapi.on('error', (error) => {
-                    console.error('VAPI Error:', error);
-                    this.updateStatus('error', 'Connection error');
-                    this.isActive = false;
-                    this.btn.classList.remove('active');
-                });
+                    setTimeout(() => this.updateStatus('ready', 'Ready to assist you'), 2000);
+                }
             }
 
             togglePanel() {
@@ -412,27 +397,20 @@
             }
 
             async startCall() {
-                if (!this.vapi) {
-                    alert('Voice assistant is not configured. Please check your VAPI settings.');
+                if (!this.client) {
+                    alert('Voice assistant is not configured.');
                     return;
                 }
-
-                try {
-                    this.updateStatus('connecting', 'Connecting...');
-                    await this.vapi.start(this.config.assistantId);
-                } catch (error) {
-                    console.error('Failed to start call:', error);
-                    this.updateStatus('error', 'Failed to connect');
-                    setTimeout(() => {
-                        this.updateStatus('ready', 'Ready to assist you');
-                    }, 2000);
-                }
+                this.updateStatus('connecting', 'Connecting...');
+                await this.client.start({
+                    assistantId: this.config.assistantId,
+                    orgId: this.config.orgId || undefined,
+                    agentId: this.config.agentId || undefined,
+                });
             }
 
             async endCall() {
-                if (this.vapi) {
-                    this.vapi.stop();
-                }
+                if (this.client) this.client.stop();
             }
 
             updateStatus(state, text) {

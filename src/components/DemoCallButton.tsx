@@ -1,78 +1,68 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { sendGAEvent } from '@next/third-parties/google';
 import { Mic, Loader2, CalendarCheck } from 'lucide-react';
-import Vapi from '@vapi-ai/web';
-import DemoBookingModal from './DemoBookingModal';
+import DemoBookingModal, { DemoVoice } from './DemoBookingModal';
+import { loadVoiceClient } from '@/services/agent-ui/voiceService';
 interface DemoCallButtonProps {
     customClass?: string;
     text?: string;
 }
 
 export default function DemoCallButton({ customClass, text }: DemoCallButtonProps) {
-    const [vapi, setVapi] = useState<any>(null);
     const [callStatus, setCallStatus] = useState<'idle' | 'loading' | 'active'>('idle');
     const [isPulsing, setIsPulsing] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const clientRef = useRef<any>(null);
+    const listenersRef = useRef(new Set<(role: 'user' | 'assistant', text: string) => void>());
 
-    const vapiPublicKey = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || process.env.VITE_VAPI_PUBLIC_KEY || "fb3fd3dd-8d96-419b-a794-2ec5055b40d5";
-
+    // Load the shared voice client early so the click → mic permission path stays short.
     useEffect(() => {
-        if (!vapiPublicKey) return;
-
-        const vapiInstance = new Vapi(vapiPublicKey);
-        setVapi(vapiInstance);
-
-        vapiInstance.on('call-start', () => {
-            setCallStatus('active');
-        });
-
-        vapiInstance.on('call-end', () => {
-            setCallStatus('idle');
-            setIsPulsing(false);
-        });
-
-        vapiInstance.on('speech-start', () => {
-            setIsPulsing(true);
-        });
-
-        vapiInstance.on('speech-end', () => {
-            setIsPulsing(false);
-        });
-
-        vapiInstance.on('error', (err: any) => {
-            console.error('Vapi Error:', err);
-            setCallStatus('idle');
-            setIsPulsing(false);
-        });
-
-        return () => {
-            if (vapiInstance) {
-                vapiInstance.stop();
-            }
-        };
+        loadVoiceClient().catch(err => console.error('Voice client failed to load:', err));
+        return () => clientRef.current?.stop();
     }, []);
 
+    const voice: DemoVoice = useMemo(() => ({
+        subscribe: (cb) => {
+            listenersRef.current.add(cb);
+            return () => { listenersRef.current.delete(cb); };
+        },
+        sendText: (t) => clientRef.current?.sendText(t),
+        setMuted: (m) => clientRef.current?.setMuted(m),
+    }), []);
+
     const startCall = async () => {
-        if (!vapi) return;
+        if (callStatus !== 'idle') return;
         setCallStatus('loading');
         try {
+            await loadVoiceClient();
+            const Client = (window as any).TYJVoiceClient;
+            const client = new Client({
+                appUrl: '',
+                onStatus: (s: string) => {
+                    if (s === 'connected') setCallStatus('active');
+                    if (s === 'disconnected') { setCallStatus('idle'); setIsPulsing(false); }
+                },
+                onTranscript: (role: string, t: string) => {
+                    listenersRef.current.forEach(cb => cb(role === 'model' ? 'assistant' : 'user', t));
+                },
+                onVolume: (v: number) => setIsPulsing(v > 0.12),
+                onError: (msg: string) => console.error('Voice error:', msg),
+            });
+            clientRef.current = client;
+
             const res = await fetch('/api/generate-demo-agent', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' }
             });
-
             if (!res.ok) {
                 const errorData = await res.json().catch(() => ({}));
                 console.error("Failed to generate demo agent. Error details:", errorData);
                 throw new Error(errorData.error || 'Failed to generate demo agent');
             }
-
             const data = await res.json();
-            const assistantId = data.assistantId;
-
-            await vapi.start(assistantId);
+            await client.start({ assistantId: data.assistantId });
         } catch (err: any) {
             console.error("Failed to start Demo Voice call:", err);
             setCallStatus('idle');
@@ -80,9 +70,7 @@ export default function DemoCallButton({ customClass, text }: DemoCallButtonProp
     };
 
     const endCall = () => {
-        if (vapi) {
-            vapi.stop();
-        }
+        clientRef.current?.stop();
     };
 
     const handleOpenModal = () => {
@@ -121,7 +109,7 @@ export default function DemoCallButton({ customClass, text }: DemoCallButtonProp
             <DemoBookingModal
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
-                vapiInstance={vapi}
+                voice={voice}
                 callStatus={callStatus}
                 startCall={startCall}
                 endCall={endCall}

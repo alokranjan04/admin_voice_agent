@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageSquare, X, Send, Phone, Mic, MicOff, ChevronDown, User, Bot, Info, Terminal, Calendar, Wrench, Sparkles, Activity } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { voiceService, LogEntry } from '@/services/agent-ui/vapiService';
+import { voiceService, LogEntry } from '@/services/agent-ui/voiceService';
 import LiveVisualizer from './LiveVisualizer';
 import { WelcomeForm } from './WelcomeForm';
 import { formatMessage, renderFormattedMessage } from '@/utils/agent-ui/messageFormatter';
@@ -43,15 +43,20 @@ const ChatWidget: React.FC<ChatWidgetProps> = ({ config, status, volumeRef, logs
         onToggleCall();
     };
 
-    // Handle "Call Me" — triggers VAPI outbound call to user's phone
+    // Handle "Call Me" — the agent phones the user (Twilio → voice gateway → Gemini Live)
     const handleCallMe = async (data: { name: string; phone: string; email?: string }) => {
         await saveUserDetails(data);
         const assistantId = (config as any).vapi?.assistantId;
-        if (!assistantId) throw new Error('No VAPI assistant configured for this agent.');
-        const res = await fetch('/api/vapi/call', {
+        const orgId = localStorage.getItem('tenant_org_id') || undefined;
+        const agentId = localStorage.getItem('tenant_agent_id') || undefined;
+        if (!assistantId && !(orgId && agentId)) throw new Error('No voice agent configured for this page.');
+        const res = await fetch('/api/voice/call', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneNumber: data.phone, assistantId })
+            body: JSON.stringify({
+                phoneNumber: data.phone, assistantId, orgId, agentId,
+                metadata: { userName: data.name, userEmail: data.email || '' },
+            })
         });
         if (!res.ok) {
             const err = await res.json();
